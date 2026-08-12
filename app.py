@@ -26,7 +26,7 @@ WORKBOOK = Path(
 if not WORKBOOK.exists():
     st.error(f"Excel workbook not found: {WORKBOOK}")
     st.stop()
-)
+
 LAKH = 100_000
 REPORT_MONTHS = ["Apr'26", "May'26", "Jun'26", "Jul'26", "Aug'26"]
 COST_MONTHS = REPORT_MONTHS[:4]
