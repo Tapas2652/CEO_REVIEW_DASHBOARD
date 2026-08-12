@@ -9,6 +9,9 @@ import pandas as pd
 import streamlit as st
 import altair as alt
 
+from pathlib import Path
+import streamlit as st
+
 st.set_page_config(
     page_title="Performance Dashboard",
     page_icon="📊",
@@ -18,6 +21,11 @@ st.set_page_config(
 
 WORKBOOK = Path(
     r"C:\Users\E36250360\OneDrive - JoulestoWatts Business Solutions Pvt Ltd\Review Data (1).xlsx"
+)
+
+if not WORKBOOK.exists():
+    st.error(f"Excel workbook not found: {WORKBOOK}")
+    st.stop()
 )
 LAKH = 100_000
 REPORT_MONTHS = ["Apr'26", "May'26", "Jun'26", "Jul'26", "Aug'26"]
