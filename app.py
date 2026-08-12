@@ -9,8 +9,16 @@ import pandas as pd
 import streamlit as st
 import altair as alt
 
-st.set_page_config(page_title="Performance Dashboard", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
-WORKBOOK = Path(__file__).with_name("Review Data.xlsx")
+st.set_page_config(
+    page_title="Performance Dashboard",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+WORKBOOK = Path(
+    r"C:\Users\E36250360\OneDrive - JoulestoWatts Business Solutions Pvt Ltd\Review Data (1).xlsx"
+)
 LAKH = 100_000
 REPORT_MONTHS = ["Apr'26", "May'26", "Jun'26", "Jul'26", "Aug'26"]
 COST_MONTHS = REPORT_MONTHS[:4]
