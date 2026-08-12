@@ -16,15 +16,15 @@ REPORT_MONTHS = ["Apr'26", "May'26", "Jun'26", "Jul'26", "Aug'26"]
 COST_MONTHS = REPORT_MONTHS[:4]
 DOMAIN_ORDER = ["Captive", "Services", "ITES"]
 SHEET_COLUMNS = {
-    "Demand": ["company_name", "no_of_opening", "Month", "BH", "Domain1"],
-    "Submissions": ["client", "Month", "BH", "Domain1"],
-    "Interviews": ["company_name", "Month", "BH", "Domain1"],
-    "Selections": ["company_name", "po", "margin", "Month", "BH", "Domain1"],
-    "Onboarding": ["display_date", "p_o_value", "margin", "company_name", "Month", "BH", "Domain1"],
-    "Exit": ["p_o_value", "margin", "company_name", "Month", "BH", "Domain1"],
-    "Exit in Progress": ["p_o_value", "margin", "company_name", "Month", "BH", "Domain1"],
-    "OB Pipeline": ["display_date", "p_o_value", "margin", "Company_name", "Month", "BH", "Domain1"],
-    "Active Head Count": ["display_date", "p_o_value", "margin", "company_name", "Month", "BH", "Domain1"],
+    "Demand": ["company_name", "no_of_opening", "Month", "BH", "Domain2"],
+    "Submissions": ["client", "Month", "BH", "Domain2"],
+    "Interviews": ["company_name", "Month", "BH", "Domain2"],
+    "Selections": ["company_name", "po", "margin", "Month", "BH", "Domain2"],
+    "Onboarding": ["display_date", "p_o_value", "margin", "company_name", "Month", "BH", "Domain2"],
+    "Exit": ["p_o_value", "margin", "company_name", "Month", "BH", "Domain2"],
+    "Exit in Progress": ["p_o_value", "margin", "company_name", "Month", "BH", "Domain2"],
+    "OB Pipeline": ["display_date", "p_o_value", "margin", "Company_name", "Month", "BH", "Domain2"],
+    "Active Head Count": ["display_date", "p_o_value", "margin", "company_name", "Month", "BH", "Domain2"],
     "Contract Closure Rawa Data": ["Impacted Headcount", "PO Value(MRR Impact)", "Key Account names", "Business Head", "Final Status (As of today)"],
     "ORG Mapping": ["Client", "Domain", "Business Head"],
 }
