@@ -6,6 +6,9 @@ import io
 import os
 from pathlib import Path
 import re
+import zipfile
+
+byte_stream = None
 
 import pandas as pd
 import requests
@@ -20,7 +23,7 @@ st.set_page_config(
 )
 
 # --- SHAREPOINT / ONEDRIVE DIRECT LINK CONVERSION LOGIC ---
-DEFAULT_SHAREPOINT_URL = "https://j2w-my.sharepoint.com/:x:/g/personal/tapas_kumar_joulestowatts_com/IQCmnlvAygLjRb8m6_mTGcFLAROUSWWAtZYjuAvW_4X12RM?e=26rEAn"
+DEFAULT_SHAREPOINT_URL = "https://j2w-my.sharepoint.com/:x:/g/personal/tapas_kumar_joulestowatts_com/IQCmnlvAygLjRb8m6_mTGcFLAROUSWWAtZYjuAvW_4X12RM?e=fIs3h4"
 
 
 def _convert_onedrive_url(share_url: str) -> str:
@@ -45,7 +48,6 @@ def _convert_onedrive_url(share_url: str) -> str:
 def get_excel_source():
     """Safely retrieve URL from Streamlit Secrets, local file, or default hardcoded URL."""
     try:
-        # Check if secret exists before accessing to prevent KeyError on Streamlit Cloud
         if "EXCEL_URL" in st.secrets and str(st.secrets["EXCEL_URL"]).strip():
             return str(st.secrets["EXCEL_URL"]).strip()
     except Exception:
@@ -80,6 +82,7 @@ def fetch_excel_bytes(url: str) -> bytes:
         "html" in content_type
         or r.content.startswith(b"<!DOCTYPE")
         or r.content.startswith(b"<html")
+        or r.content.startswith(b"{\"")
     ):
         raise ValueError(
             "SharePoint redirected to an HTML login page instead of providing binary file bytes. Verify link permissions."
@@ -178,8 +181,8 @@ try:
     else:
         bytes_data = fetch_excel_bytes(source)
         DATA = load_data(io.BytesIO(bytes_data))
-except Exception as e:
-    st.error(f"SharePoint Access Restricted: {e}")
+except (ValueError, zipfile.BadZipFile, requests.RequestException, Exception) as e:
+    st.sidebar.error(f"SharePoint Sync Warning: {e}")
     uploaded = st.sidebar.file_uploader("Upload Review Data.xlsx directly", type=["xlsx"])
     if uploaded:
         DATA = load_data(uploaded)
