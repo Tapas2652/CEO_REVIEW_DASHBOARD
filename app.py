@@ -38,9 +38,9 @@ def _convert_onedrive_url(share_url: str) -> str:
 def get_excel_source():
     """Retrieve URL from Streamlit Secrets, local file, or default hardcoded URL."""
     try:
-        url = st.secrets.get("EXCEL_URL", "")
-        if url and str(url).strip():
-            return str(url).strip()
+        # Use .get() or check if key exists before accessing
+        if "EXCEL_URL" in st.secrets and st.secrets["EXCEL_URL"]:
+            return str(st.secrets["EXCEL_URL"]).strip()
     except Exception:
         pass
 
