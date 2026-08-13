@@ -12,10 +12,16 @@ import requests
 import streamlit as st
 import altair as alt
 
-st.set_page_config(page_title="Performance Dashboard", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(
+    page_title="Performance Dashboard",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
 # --- SHAREPOINT / ONEDRIVE DIRECT LINK CONVERSION LOGIC ---
 DEFAULT_SHAREPOINT_URL = "https://j2w-my.sharepoint.com/:x:/g/personal/tapas_kumar_joulestowatts_com/IQCmnlvAygLjRb8m6_mTGcFLAROUSWWAtZYjuAvW_4X12RM?e=Hf3hN6"
+
 
 def _convert_onedrive_url(share_url: str) -> str:
     """Convert SharePoint or OneDrive sharing URL to a direct binary download link."""
@@ -29,6 +35,7 @@ def _convert_onedrive_url(share_url: str) -> str:
         return share_url + "?download=1"
     if "1drv.ms" in share_url:
         import base64
+
         b64 = base64.b64encode(share_url.encode()).decode()
         b64 = b64.rstrip("=").replace("/", "_").replace("+", "-")
         return f"https://api.onedrive.com/v1.0/shares/u!{b64}/root/content"
@@ -36,10 +43,10 @@ def _convert_onedrive_url(share_url: str) -> str:
 
 
 def get_excel_source():
-    """Retrieve URL from Streamlit Secrets, local file, or default hardcoded URL."""
+    """Safely retrieve URL from Streamlit Secrets, local file, or default hardcoded URL."""
     try:
-        # Use .get() or check if key exists before accessing
-        if "EXCEL_URL" in st.secrets and st.secrets["EXCEL_URL"]:
+        # Check if secret exists before accessing to prevent KeyError on Streamlit Cloud
+        if "EXCEL_URL" in st.secrets and str(st.secrets["EXCEL_URL"]).strip():
             return str(st.secrets["EXCEL_URL"]).strip()
     except Exception:
         pass
@@ -56,15 +63,27 @@ def fetch_excel_bytes(url: str) -> bytes:
     """Fetch remote Excel binary bytes via HTTP GET request."""
     direct_link = _convert_onedrive_url(url)
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Accept": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel, */*",
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+            " (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        ),
+        "Accept": (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,"
+            " application/vnd.ms-excel, */*"
+        ),
     }
     r = requests.get(direct_link, headers=headers, timeout=60, allow_redirects=True)
     r.raise_for_status()
 
     content_type = r.headers.get("Content-Type", "").lower()
-    if "html" in content_type or r.content.startswith(b"<!DOCTYPE") or r.content.startswith(b"<html"):
-        raise ValueError("SharePoint redirected to an HTML login page instead of providing binary file bytes. Verify link permissions.")
+    if (
+        "html" in content_type
+        or r.content.startswith(b"<!DOCTYPE")
+        or r.content.startswith(b"<html")
+    ):
+        raise ValueError(
+            "SharePoint redirected to an HTML login page instead of providing binary file bytes. Verify link permissions."
+        )
 
     return r.content
 
