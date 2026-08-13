@@ -1,72 +1,114 @@
-"""BH-level performance dashboard sourced from Review Data.xlsx."""
+"""BH-level performance dashboard sourced from Review Data.xlsx via SharePoint / OneDrive."""
 from __future__ import annotations
 
 from datetime import date
+import io
+import os
 from pathlib import Path
 import re
 
 import pandas as pd
+import requests
 import streamlit as st
 import altair as alt
 
-from pathlib import Path
-import streamlit as st
+st.set_page_config(page_title="Performance Dashboard", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
 
-st.set_page_config(
-    page_title="Performance Dashboard",
-    page_icon="📊",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
+# --- SHAREPOINT / ONEDRIVE DIRECT LINK CONVERSION LOGIC ---
+DEFAULT_SHAREPOINT_URL = "https://j2w-my.sharepoint.com/:x:/g/personal/tapas_kumar_joulestowatts_com/IQCmnlvAygLjRb8m6_mTGcFLAROUSWWAtZYjuAvW_4X12RM?e=Hf3hN6"
 
-WORKBOOK = Path(
-    r"C:\Users\E36250360\OneDrive - JoulestoWatts Business Solutions Pvt Ltd\Review Data (1).xlsx"
-)
+def _convert_onedrive_url(share_url: str) -> str:
+    """Convert SharePoint or OneDrive sharing URL to a direct binary download link."""
+    if not share_url:
+        return ""
+    if "download=1" in share_url or "download.aspx" in share_url.lower():
+        return share_url
+    if "sharepoint.com" in share_url:
+        if "?" in share_url:
+            return share_url + "&download=1"
+        return share_url + "?download=1"
+    if "1drv.ms" in share_url:
+        import base64
+        b64 = base64.b64encode(share_url.encode()).decode()
+        b64 = b64.rstrip("=").replace("/", "_").replace("+", "-")
+        return f"https://api.onedrive.com/v1.0/shares/u!{b64}/root/content"
+    return share_url
 
-if not WORKBOOK.exists():
-    st.error(f"Excel workbook not found: {WORKBOOK}")
-    st.stop()
+
+def get_excel_source():
+    """Retrieve URL from Streamlit Secrets, local file, or default hardcoded URL."""
+    try:
+        url = st.secrets.get("EXCEL_URL", "")
+        if url and str(url).strip():
+            return str(url).strip()
+    except Exception:
+        pass
+
+    local_file = Path(__file__).parent / "Review Data.xlsx"
+    if local_file.exists():
+        return local_file
+
+    return DEFAULT_SHAREPOINT_URL
+
+
+@st.cache_data(ttl=300, show_spinner="☁️ Fetching live Review Data.xlsx from SharePoint…")
+def fetch_excel_bytes(url: str) -> bytes:
+    """Fetch remote Excel binary bytes via HTTP GET request."""
+    direct_link = _convert_onedrive_url(url)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel, */*",
+    }
+    r = requests.get(direct_link, headers=headers, timeout=60, allow_redirects=True)
+    r.raise_for_status()
+
+    content_type = r.headers.get("Content-Type", "").lower()
+    if "html" in content_type or r.content.startswith(b"<!DOCTYPE") or r.content.startswith(b"<html"):
+        raise ValueError("SharePoint redirected to an HTML login page instead of providing binary file bytes. Verify link permissions.")
+
+    return r.content
+
 
 LAKH = 100_000
 REPORT_MONTHS = ["Apr'26", "May'26", "Jun'26", "Jul'26", "Aug'26"]
 COST_MONTHS = REPORT_MONTHS[:4]
 DOMAIN_ORDER = ["Captive", "Services", "ITES"]
 SHEET_COLUMNS = {
-    "Demand": ["company_name", "no_of_opening", "Month", "BH", "Domain2"],
-    "Submissions": ["client", "Month", "BH", "Domain2"],
-    "Interviews": ["company_name", "Month", "BH", "Domain2"],
-    "Selections": ["company_name", "po", "margin", "Month", "BH", "Domain2"],
-    "Onboarding": ["display_date", "p_o_value", "margin", "company_name", "Month", "BH", "Domain2"],
-    "Exit": ["p_o_value", "margin", "company_name", "Month", "BH", "Domain2"],
-    "Exit in Progress": ["p_o_value", "margin", "company_name", "Month", "BH", "Domain2"],
-    "OB Pipeline": ["display_date", "p_o_value", "margin", "Company_name", "Month", "BH", "Domain2"],
-    "Active Head Count": ["display_date", "p_o_value", "margin", "company_name", "Month", "BH", "Domain2"],
+    "Demand": ["company_name", "no_of_opening", "Month", "BH", "Domain1"],
+    "Submissions": ["client", "Month", "BH", "Domain1"],
+    "Interviews": ["company_name", "Month", "BH", "Domain1"],
+    "Selections": ["company_name", "po", "margin", "Month", "BH", "Domain1"],
+    "Onboarding": ["display_date", "p_o_value", "margin", "company_name", "Month", "BH", "Domain1"],
+    "Exit": ["p_o_value", "margin", "company_name", "Month", "BH", "Domain1"],
+    "Exit in Progress": ["p_o_value", "margin", "company_name", "Month", "BH", "Domain1"],
+    "OB Pipeline": ["display_date", "p_o_value", "margin", "Company_name", "Month", "BH", "Domain1"],
+    "Active Head Count": ["display_date", "p_o_value", "margin", "company_name", "Month", "BH", "Domain1"],
     "Contract Closure Rawa Data": ["Impacted Headcount", "PO Value(MRR Impact)", "Key Account names", "Business Head", "Final Status (As of today)"],
     "ORG Mapping": ["Client", "Domain", "Business Head"],
 }
 
 
-@st.cache_data(show_spinner="Loading workbook data…")
-def load_data(path: str) -> dict[str, pd.DataFrame]:
-    """Read the workbook once and remove repeated Excel-export headers."""
-    book = pd.ExcelFile(path)
+@st.cache_data(ttl=300, show_spinner="Parsing workbook sheets…")
+def load_data(file_source) -> dict[str, pd.DataFrame]:
+    """Read Excel buffer or local file path into Pandas DataFrames."""
+    book = pd.ExcelFile(file_source, engine="openpyxl")
     data: dict[str, pd.DataFrame] = {}
     for sheet in book.sheet_names:
         if sheet == "Signed Clients Data":
             continue
-        frame = pd.read_excel(path, sheet_name=sheet, usecols=SHEET_COLUMNS.get(sheet))
+        frame = pd.read_excel(file_source, sheet_name=sheet, usecols=SHEET_COLUMNS.get(sheet), engine="openpyxl")
         frame.columns = [str(c).strip() for c in frame.columns]
         first = frame.columns[0]
         frame = frame[frame[first].astype(str).str.strip().str.lower().ne(first.lower())].copy()
         data[sheet] = frame
-    data["Signed Clients Data"] = read_signed_clients(path)
-    data["Cost Parsed"] = read_cost(path)
+    data["Signed Clients Data"] = read_signed_clients(file_source)
+    data["Cost Parsed"] = read_cost(file_source)
     return data
 
 
-def read_signed_clients(path: str) -> pd.DataFrame:
-    """Unpivot the monthly HC/PO blocks in Signed Clients Data."""
-    raw = pd.read_excel(path, sheet_name="Signed Clients Data", header=None)
+def read_signed_clients(file_source) -> pd.DataFrame:
+    """Unpivot monthly HC/PO blocks in Signed Clients Data."""
+    raw = pd.read_excel(file_source, sheet_name="Signed Clients Data", header=None, engine="openpyxl")
     months = raw.iloc[0].ffill()
     labels = raw.iloc[1]
     rows = raw.iloc[2:].copy()
@@ -87,9 +129,9 @@ def read_signed_clients(path: str) -> pd.DataFrame:
     return long.pivot_table(index=["client", "signed_month", "bh", "month"], columns="measure", values="value", aggfunc="sum", fill_value=0).reset_index()
 
 
-def read_cost(path: str) -> pd.DataFrame:
-    """Read the two stacked Delivery Cost and Total Cost blocks."""
-    raw = pd.read_excel(path, sheet_name="Cost", header=None)
+def read_cost(file_source) -> pd.DataFrame:
+    """Read stacked Delivery Cost and Total Cost blocks."""
+    raw = pd.read_excel(file_source, sheet_name="Cost", header=None, engine="openpyxl")
     section = None
     headers: list[str] = []
     records = []
@@ -107,7 +149,24 @@ def read_cost(path: str) -> pd.DataFrame:
     return pd.DataFrame(records).dropna(subset=["cost"])
 
 
-DATA = load_data(str(WORKBOOK)) if WORKBOOK.exists() else {}
+# Safe data loading logic
+DATA = {}
+source = get_excel_source()
+
+try:
+    if isinstance(source, Path):
+        DATA = load_data(source)
+    else:
+        bytes_data = fetch_excel_bytes(source)
+        DATA = load_data(io.BytesIO(bytes_data))
+except Exception as e:
+    st.error(f"SharePoint Access Restricted: {e}")
+    uploaded = st.sidebar.file_uploader("Upload Review Data.xlsx directly", type=["xlsx"])
+    if uploaded:
+        DATA = load_data(uploaded)
+    else:
+        st.info("Please upload `Review Data.xlsx` via the sidebar to load the dashboard.")
+        st.stop()
 
 
 def clean_text(series: pd.Series) -> pd.Series:
@@ -115,7 +174,6 @@ def clean_text(series: pd.Series) -> pd.Series:
 
 
 def month_options() -> list[str]:
-    """The bizz-review reporting window is intentionally fixed to Apr–Aug '26."""
     return REPORT_MONTHS
 
 
@@ -136,7 +194,6 @@ def standardized(sheet: str, client_col: str, date_col: str | None = None) -> pd
 
 
 def scoped(frame: pd.DataFrame, bhs: list[str], domains: list[str], month: str | None = None) -> pd.DataFrame:
-    """Apply multi-select BH/domain filters consistently to every operating source."""
     if not bhs:
         result = frame[frame.bh.ne("")]
     else:
@@ -150,7 +207,6 @@ def scoped(frame: pd.DataFrame, bhs: list[str], domains: list[str], month: str |
 
 
 def bh_mask(series: pd.Series, selected_bhs: list[str]) -> pd.Series:
-    """Selection mask for sources that are not in the standardized format."""
     names = [name for name in selected_bhs if name != "Other BH"]
     mask = clean_text(series).isin(names)
     if "Other BH" in selected_bhs:
@@ -163,7 +219,6 @@ def total(frame: pd.DataFrame) -> tuple[int, float, float]:
 
 
 def sort_clients_by_domain(frame: pd.DataFrame, domain_column: str = "domain", client_column: str = "client") -> pd.DataFrame:
-    """Order displayed client data: Captive, Services, ITES, then other domains."""
     if frame.empty or domain_column not in frame.columns:
         return frame
     result = frame.copy()
@@ -177,22 +232,13 @@ def sort_clients_by_domain(frame: pd.DataFrame, domain_column: str = "domain", c
     return result.sort_values(sort_columns, kind="stable").drop(columns=["_domain_rank", "_domain_name"])
 
 
-def month_chart_data(frame: pd.DataFrame) -> pd.DataFrame:
-    """Use real dates so Streamlit cannot alphabetically sort the month axis."""
-    result = frame.copy()
-    result.index = pd.to_datetime(result.index, format="%b'%y")
-    return result.sort_index()
-
-
 def lakh_format(frame: pd.DataFrame, columns: list[str]) -> pd.io.formats.style.Styler:
-    """Render financial values in lakhs with exactly two decimal places."""
     formats = {column: "{:.2f}" for column in columns if column in frame.columns}
     formats.update({column: "{:.0f}" for column in frame.columns if column in {"HC", "Demand", "Submissions", "Interviews", "Selections"}})
     return frame.style.format(formats, na_rep="—").set_properties(**{"text-align": "center"}).set_table_styles([{"selector": "th", "props": [("text-align", "center")]}])
 
 
 def fixed_percent_chart(frame: pd.DataFrame, value_columns: list[str]) -> alt.Chart:
-    """Non-zoomable fixed Apr–Aug categorical percentage trend chart."""
     chart_data = frame.reset_index(names="Month").melt("Month", value_columns, var_name="Metric", value_name="Percentage")
     return alt.Chart(chart_data).mark_line(point=True, strokeWidth=3).encode(
         x=alt.X("Month:N", sort=REPORT_MONTHS, title=None, axis=alt.Axis(labelAngle=0)),
@@ -216,10 +262,6 @@ div[data-testid="stTabs"] [data-baseweb="tab-list"]{gap:10px;border-bottom:1px s
 div[data-testid="stButton"] button{background:#1d5fa7!important;color:#fff!important;border:1px solid #0d2f4f!important;font-weight:800!important}
 div[data-testid="stDataFrame"] td,div[data-testid="stDataFrame"] th{text-align:center!important}
 </style>""", unsafe_allow_html=True)
-
-if not DATA:
-    st.error("Place `Review Data.xlsx` beside app.py, then reload the app.")
-    st.stop()
 
 months = month_options()
 current = "Aug'26"
@@ -282,7 +324,6 @@ with p1:
 with p2:
     st.markdown("<div class='title'>Funnel + Account Performance</div>", unsafe_allow_html=True)
     dem = scoped(demand, bh, domain, selected_month)
-    # Demand is the sum of openings, while all other funnel metrics are row counts.
     openings = pd.to_numeric(DATA["Demand"].get("no_of_opening", 0), errors="coerce").fillna(0)
     demand_count = openings.loc[dem.index].sum()
     funnel = st.columns(5)
@@ -302,13 +343,11 @@ with p2:
         client_funnel = client_funnel.merge(client_count(source, name), on=["domain", "client"], how="outer")
     onboarding_client = ob_m.groupby(["domain", "client"], as_index=False).agg(**{"Onboarding HC": ("client", "size"), "PO": ("po", "sum"), "Margin": ("margin", "sum")})
     account = client_funnel.merge(onboarding_client, on=["domain", "client"], how="outer").fillna(0)
-    # Demand differs from the other funnel stages: it is the sum of openings.
     demand_by_client = dem.groupby(["domain", "client"], as_index=False).agg(Demand=("client", "size"))
     demand_openings = DATA["Demand"].loc[dem.index].copy(); demand_openings["openings"] = pd.to_numeric(demand_openings["no_of_opening"], errors="coerce").fillna(0)
     demand_openings["domain"] = dem.domain; demand_openings["client"] = dem.client
     demand_by_client = demand_openings.groupby(["domain", "client"], as_index=False).openings.sum().rename(columns={"openings":"Demand"})
     account = account.drop(columns=["Demand"], errors="ignore").merge(demand_by_client, on=["domain", "client"], how="outer").fillna(0)
-    # Merged Excel-derived fields can arrive as object dtype; coerce before financial math.
     account["PO"] = pd.to_numeric(account["PO"], errors="coerce").fillna(0.0)
     account["Margin"] = pd.to_numeric(account["Margin"], errors="coerce").fillna(0.0)
     account["PO (L)"] = (account.pop("PO") / LAKH).astype(float).round(2)
@@ -332,7 +371,6 @@ with p2:
     with margin_comment:
         values_text = " → ".join(f"{value:.2f}%" for value in trend["Margin %"])
         st.markdown(f"<div class='empty'><h3 style='color:#0d2f4f;margin-top:0'>{trend_client}</h3><p><b>{selected_month} margin: {trend.loc[selected_month, 'Margin %']:.2f}%</b></p><p>Margin trend across Apr'26–Aug'26: {values_text}</p></div>", unsafe_allow_html=True)
-    # Use only the fixed Apr–Aug reporting period for movement classification.
     activity_clients = set()
     for report_month in REPORT_MONTHS:
         for source in (ob, ex, demand, subs, interviews, selections):
@@ -341,7 +379,6 @@ with p2:
     org_scope = mapping[bh_mask(mapping.bh, bh)]
     org_scope = org_scope.loc[clean_text(org_scope.domain).isin(domain)]
     mapped_clients = set(clean_text(org_scope.client)) - {""}
-    # A client not yet in ORG Mapping is included only when it has numeric activity.
     numeric_clients = set()
     for source in (ob, ex, pipe, exit_pipe, active):
         client_data = scoped(source, bh, domain)
@@ -417,7 +454,6 @@ with p3:
     closure_raw = closure_views[st.session_state.closure_view]
     st.dataframe(lakh_format(sort_clients_by_domain(closure_raw[["domain", "Client", "Status", "PO (L)"]]), ["PO (L)"]), use_container_width=True, hide_index=True, height=260)
     st.markdown("<div class='subhead'>Signed Clients — Separate from operational activity</div>", unsafe_allow_html=True)
-    # Signed clients are deliberately independent of the operational BH/domain filters.
     signed = DATA["Signed Clients Data"].copy()
     signed_months = ["Jan'26", "Feb'26", "Mar'26", "Apr'26", "May'26", "Jun'26", "Jul'26"]
     selected_date = pd.to_datetime(selected_month, format="%b'%y")
