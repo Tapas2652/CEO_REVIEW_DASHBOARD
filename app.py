@@ -20,7 +20,7 @@ st.set_page_config(
 )
 
 # --- SHAREPOINT / ONEDRIVE DIRECT LINK CONVERSION LOGIC ---
-DEFAULT_SHAREPOINT_URL = "https://j2w-my.sharepoint.com/:x:/g/personal/tapas_kumar_joulestowatts_com/IQCmnlvAygLjRb8m6_mTGcFLAROUSWWAtZYjuAvW_4X12RM?e=Hf3hN6"
+DEFAULT_SHAREPOINT_URL = "https://j2w-my.sharepoint.com/:x:/g/personal/tapas_kumar_joulestowatts_com/IQCmnlvAygLjRb8m6_mTGcFLAROUSWWAtZYjuAvW_4X12RM?e=26rEAn"
 
 
 def _convert_onedrive_url(share_url: str) -> str:
